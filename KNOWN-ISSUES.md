@@ -47,8 +47,9 @@ the soup.
 - Watch the **reasoning** stream, not just visible tokens.
 - Abort around ~4k characters of CoT with no answer, or if thinking matches
   the copy-collapse detector.
-- One **answer pass**: `enable_thinking: false` for that request only, after
-  truncating soup reasoning so it is not fed back in. Product default stays
+- **Any** Qwen think-with-no-content (including short follow-ups) skips
+  Hermes' “think again” prefill and does one **answer pass**:
+  `enable_thinking: false` for that request only. Product default stays
   thinking on.
 
 ## 3. Copy collapse (`!!!` / emoji / “clean version follows”)
@@ -65,10 +66,12 @@ weights with **no tools** write a clean long pitch.
 
 **Harness control.**
 
-- Write-only turns omit `tools` on the wire (`qwen_flash_next.py`).
-  Agent turns (read/search/run/fix/files/URLs/“real context”) still get tools.
-- Abort the stream on collapse; keep the clean prefix; continue **once**
-  from there. A second spiral stops and keeps what it has.
+- **Default: no tools on the wire.** Chat/copy follow-ups omit the ~30k
+  Hermes tool dump. Tools return when the user asked to act
+  (read/search/run/fix/files/URLs/“real context”) or the thread already
+  has tool calls.
+- Abort the stream on collapse; keep the clean prefix; continue **once**.
+- Mid-sentence `stop` (reply ends on a letter): continue once from the cut.
 - Sampling: temperature 0.6, presence 0, repetition 1.12.
 
 ## 4. `Completions.create() unexpected keyword top_k`

@@ -2,6 +2,22 @@
 
 All notable changes to this assistant harness.
 
+## [0.2.0] — 2026-08-27
+
+### Changed
+
+- Tool dump is **off by default** on Qwen. Tools are sent only when the
+  user asked to act (read/search/run/files/…) or the thread already has
+  tool calls. Chat follow-ups no longer attach ~30k tokens of schemas.
+- Thinking-only recovery: any Qwen think-with-no-content goes to the
+  no-think **answer pass**. Do not ask it to think again (that loop is
+  what blanked follow-ups).
+
+### Added
+
+- Mid-sentence early EOS: if a long reply ends on a letter, continue
+  once from the last words (`schedule_qwen_finish_continue`).
+
 ## [0.1.0] — 2026-08-27
 
 ### Added

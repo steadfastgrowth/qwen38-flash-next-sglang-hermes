@@ -27,6 +27,11 @@ QWEN_ANSWER_NUDGE = (
     "</tool_call> immediately.]"
 )
 
+QWEN_FINISH_NUDGE = (
+    "[System: Your previous message was cut off mid-sentence. Continue "
+    "from the exact last words. Do not restart the answer. Finish it.]"
+)
+
 _WRITE_RE = re.compile(
     r"(?i)(?:"
     r"\bpitch\b|\bcopywriting\b|\bheadline\b|\btagline\b|\bslogan\b|"
@@ -95,27 +100,72 @@ def is_qwen_write_turn(user_message: Any) -> bool:
     return bool(_WRITE_RE.search(text))
 
 
+def qwen_needs_tools(user_message: Any, messages: list | None) -> bool:
+    """True when this turn should keep OpenAI tools on the wire."""
+    if _history_needs_tools(messages):
+        return True
+    text = _user_text(user_message)
+    return bool(text and _ACT_RE.search(text))
+
+
 def qwen_tools_for_api(
     agent: Any,
     messages: list | None,
     user_message: Any,
     tools: list | None,
 ) -> list | None:
-    """Return ``[]`` to omit tools from the OpenAI request; else ``tools``."""
+    """Return ``[]`` to omit tools from the OpenAI request; else ``tools``.
+
+    Default is omit: the ~30k Hermes tool dump is the landmine. Send tools
+    only when the user asked to act (read/search/run/files/...) or the
+    thread already has tool calls.
+    """
     if not is_qwen38_flash_next(getattr(agent, "model", None)):
         return tools
     if getattr(agent, "_qwen_omit_tools", False):
         return []
-    if _history_needs_tools(messages):
+    if qwen_needs_tools(user_message, messages):
         return tools
-    if is_qwen_write_turn(user_message):
-        agent._qwen_omit_tools = True
-        logger.info(
-            "Qwen write-turn: omitting tools from this request "
-            "(thinking+tools landmine; same weights are clean without tools)"
-        )
-        return []
-    return tools
+    agent._qwen_omit_tools = True
+    logger.info(
+        "Qwen chat-turn: omitting tools from this request "
+        "(thinking+tools landmine; same weights are clean without tools)"
+    )
+    return []
+
+
+def looks_like_truncated_answer(text: str) -> bool:
+    """True when a long reply ends mid-word / mid-clause (early EOS)."""
+    t = (text or "").strip()
+    if len(t) < 200:
+        return False
+    return bool(re.search(r"[A-Za-z0-9,;:]$", t))
+
+
+def schedule_qwen_finish_continue(
+    agent: Any,
+    messages: list,
+    append_message,
+    content: str,
+) -> bool:
+    """One continue when the model stopped mid-sentence."""
+    if getattr(agent, "_qwen_finish_continues", 0) >= 1:
+        return False
+    agent._qwen_finish_continues = getattr(agent, "_qwen_finish_continues", 0) + 1
+    agent._qwen_omit_tools = True
+    append_message(messages, {"role": "assistant", "content": content})
+    append_message(
+        messages,
+        {
+            "role": "user",
+            "content": QWEN_FINISH_NUDGE,
+            "_empty_recovery_synthetic": True,
+        },
+    )
+    agent._session_messages = messages
+    agent._qwen_collapse_restart = True
+    logger.warning("Qwen truncated answer — continuing from the cut")
+    return True
 
 
 def schedule_qwen_collapse_continue(

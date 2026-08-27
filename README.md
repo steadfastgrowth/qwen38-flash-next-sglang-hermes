@@ -18,9 +18,10 @@ They get the model **up**. This repo is the part those READMEs leave as
 | Check | Result |
 |---|---|
 | Thinking **on** + OpenAI `tools` | No token-0 `!!!!!` (parser `hermes` + XML harvest) |
-| Write-only prompt (no tools on the wire) | Prompt tokens drop ~30k → ~9k vs a full Hermes tool dump |
+| Chat / copy prompt (no act verbs) | Tools omitted on the wire (~30k → ~9k prompt tokens) |
 | Copy spiral (`!!!` / emoji / “clean version follows”) | Stream abort; clean prefix kept; one continue |
-| Reasoning runaway (3k+ think tokens, 0 answer) | Abort CoT; one no-think **answer pass** |
+| Reasoning runaway **or** short think with no answer | No “think again” loop; one no-think **answer pass** |
+| Mid-sentence `stop` | Continue once from the last words |
 | Native context | 262,144 (YaRN 1M is **not** part of this harness) |
 
 Thinking stays **on** as the default. The answer pass is only used after
@@ -82,7 +83,7 @@ OpenAI-compatible client card: [`models.yml`](models.yml).
 | File | Role |
 |---|---|
 | [`hermes/agent/qwen_xml_tool_calls.py`](hermes/agent/qwen_xml_tool_calls.py) | Native `<tool_call>` XML → structured `tool_calls` |
-| [`hermes/agent/qwen_flash_next.py`](hermes/agent/qwen_flash_next.py) | Write-turn: omit tools. Agent-turn: keep tools. Answer pass after CoT runaway |
+| [`hermes/agent/qwen_flash_next.py`](hermes/agent/qwen_flash_next.py) | Default: omit tools. Act-turn: keep tools. Answer pass if think produced no text. Finish-continue if cut mid-sentence |
 | [`hermes/agent/qwen_collapse.py`](hermes/agent/qwen_collapse.py) | Copy/emoji detector + reasoning length cap |
 
 Hook splice (conversation loop, stream abort, turn resets): [`HOOKS.md`](HOOKS.md).
@@ -97,9 +98,7 @@ Read [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) before filing a bug. Short version:
 
 - No day-0 SGLang flag gives thinking **and** native `message.tool_calls`.
   This harness harvests XML instead of disabling thinking.
-- Write-turn detection is conservative: “pitch/write/draft” without
-  read/search/run/files/URLs omits tools. “Do it with real context / read X”
-  still sends tools.
+- Tools are **off unless** the prompt looks like an act (read/search/run/files/URLs/“real context”) or the thread already used tools. Vague “can you check” may miss and skip tools — say “read” / “search” / a path.
 - Salvage-and-continue yields a **usable prefix**, not a guarantee the
   model will finish a 2k-word manifesto.
 - 1M context / NVFP4 KV / 64 tok/s MTP are **serving** claims from other

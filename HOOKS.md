@@ -19,7 +19,10 @@ Thinking stays **on**. Tools stay available for agent turns.
                 logger.exception("Qwen XML tool-call harvest failed")
 ```
 
-### Omit tools on write-only turns (where `tools_for_api = agent.tools`)
+### Omit tools unless the turn needs them (where `tools_for_api = agent.tools`)
+
+Default is **no tools**. Send tools only when the user asked to act
+(read/search/run/files/URLs/…) or the thread already has tool calls.
 
 ```python
         tools_for_api = agent.tools
@@ -29,7 +32,7 @@ Thinking stays **on**. Tools stay available for agent turns.
                 agent, messages, user_message, tools_for_api
             )
         except Exception:
-            logger.exception("Qwen write-turn tools policy failed")
+            logger.exception("Qwen tools-omit policy failed")
 ```
 
 ### One-shot no-think answer pass (immediately after `_build_api_kwargs`)
@@ -65,16 +68,17 @@ After the API retry loop:
 
 ### Thinking-only prefill
 
-If Qwen produced reasoning and **no** content, and
-`looks_like_qwen_reasoning_runaway(reasoning)`: call
-`schedule_qwen_answer_pass` instead of asking it to think again.
-
-Otherwise keep one thinking-only prefill **with a user nudge** (do not
-replay 4k tokens of soup reasoning).
+If Qwen produced reasoning and **no** content: always
+`schedule_qwen_answer_pass` (do **not** ask it to think again). Short
+follow-ups fail this way even when CoT is under the length cap.
 
 ### Finished soup (`finish_reason=stop` but content is collapsed)
 
 Same salvage + one continue as the stream abort path.
+
+### Mid-sentence cut (`finish_reason=stop`, last char is a letter)
+
+`looks_like_truncated_answer` + `schedule_qwen_finish_continue` once.
 
 ## 2. `run_agent.py` (AIAgent)
 

@@ -3,9 +3,11 @@ from types import SimpleNamespace
 from agent.qwen_flash_next import (
     apply_qwen_answer_pass,
     is_qwen_write_turn,
+    looks_like_truncated_answer,
     qwen_tools_for_api,
     schedule_qwen_answer_pass,
     schedule_qwen_collapse_continue,
+    schedule_qwen_finish_continue,
 )
 
 
@@ -34,28 +36,43 @@ def test_non_write_keeps_tools():
     assert not is_qwen_write_turn("write a function that parses the XML")
 
 
-def test_qwen_tools_for_api_omits_on_write():
-    agent = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
+def test_qwen_tools_for_api_omits_on_chat_and_write():
     tools = [{"type": "function", "function": {"name": "read_file"}}]
+    agent = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
     out = qwen_tools_for_api(
         agent, [], "pitch the product as if a famous copywriter was doing it", tools
     )
     assert out == []
-    assert agent._qwen_omit_tools is True
+    agent2 = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
+    assert qwen_tools_for_api(agent2, [], "where can you add unique value?", tools) == []
+    agent3 = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
+    assert qwen_tools_for_api(agent3, [], "what is the gospel?", tools) == []
 
 
 def test_qwen_tools_for_api_keeps_on_act_and_history():
     agent = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
     tools = [{"type": "function"}]
-    assert qwen_tools_for_api(agent, [], "what is the gospel?", tools) is tools
+    assert qwen_tools_for_api(agent, [], "fix the bug in start.sh", tools) is tools
     hist = [{"role": "assistant", "tool_calls": [{"id": "1"}]}]
     agent2 = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
     assert (
         qwen_tools_for_api(
-            agent2, hist, "pitch the product as if a famous copywriter was doing it", tools
+            agent2, hist, "where can you add unique value?", tools
         )
         is tools
     )
+
+
+def test_truncated_answer_detector():
+    assert looks_like_truncated_answer(
+        "That timezone gap compounds into real throughput over time — "
+        "worth quantifying against current turnaround times once volume "
+        "grows enough to measure it cleanly rather than now during "
+        "pre-revenue buildout., so morning briefings arrive *done*, "
+        "not queued behind your"
+    )
+    assert not looks_like_truncated_answer("No.")
+    assert not looks_like_truncated_answer("That is the whole point.")
 
 
 def test_non_qwen_unaffected():

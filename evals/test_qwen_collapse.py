@@ -10,7 +10,7 @@ _SOUP = """
 
 Listen. Every CPA firm sitting on commercial property clients is setting money on fire every single year.
 
-That's not software. That's turning one tired analyst into a review division... except filing the form yourself! We find every error... lol 😂🙏💰💸🔥 #NOFLUFF 🚀⏰📈✨🤑 #WINNING 💯✅‼️😩☑️🧾 - No wait. Hold on. Let me be clear about something first!!!
+That's not software. That's turning one tired analyst into a review division... except filing the form yourself! We find every taxable error... lol 😂🙏💰💸🔥 #NOFLUFF 🚀⏰📈✨🤑 #WINNING 💯✅‼️😩☑️🧾 - No wait. Hold on. Let me be clear about something first!!!
 
 Nope.** Stop right there.** THIS ISN'T IT❗❗❗ 👇👇👇
 That ratio going INSANE upward ➕➡️♾️∞ 🔝✔✔✔ ✔ ✔ ✔ ⬆⬆⬆⬆ ✅ ✅ ✅ ‼️‼️‼️
