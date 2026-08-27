@@ -59,3 +59,32 @@ def test_harvest_from_reasoning_when_content_empty():
     assert promote_qwen_xml_tool_calls(agent, msg) is True
     assert msg.tool_calls[0].function.name == "web_search"
     assert "glm" in msg.tool_calls[0].function.arguments
+
+
+def test_harvest_from_streamed_reasoning():
+    msg = SimpleNamespace(content="", tool_calls=None, reasoning_content=None)
+    agent = SimpleNamespace(
+        model="Qwen3.8-Flash-Next-NVFP4",
+        _current_streamed_reasoning=(
+            "<tool_call><function=read_file>"
+            "<parameter=path>/tmp/x</parameter></function></tool_call>"
+        ),
+    )
+    assert promote_qwen_xml_tool_calls(agent, msg) is True
+    assert msg.tool_calls[0].function.name == "read_file"
+
+
+def test_synthesize_read_from_user_when_think_only():
+    from agent.qwen_xml_tool_calls import synthesize_qwen_read_from_user
+
+    msg = SimpleNamespace(content="", tool_calls=None)
+    agent = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4")
+    assert synthesize_qwen_read_from_user(
+        agent, msg, "Read ~/.hermes/config.yaml and tell me max_tokens."
+    )
+    assert msg.tool_calls[0].function.name == "read_file"
+    assert "~/.hermes/config.yaml" in msg.tool_calls[0].function.arguments
+    filled = SimpleNamespace(content="The model is Qwen.", tool_calls=None)
+    assert not synthesize_qwen_read_from_user(
+        agent, filled, "Read ~/.hermes/config.yaml"
+    )

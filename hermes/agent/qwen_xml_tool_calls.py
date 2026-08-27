@@ -183,6 +183,7 @@ def promote_qwen_xml_tool_calls(agent: Any, assistant_message: Any) -> bool:
     reasoning = _as_text(
         getattr(assistant_message, "reasoning_content", None)
         or getattr(assistant_message, "reasoning", None)
+        or getattr(agent, "_current_streamed_reasoning", None)
     )
     if "<tool_call" not in content.lower() and "<function=" not in content.lower() \
             and "<tool_call" not in reasoning.lower() and "<function=" not in reasoning.lower():
@@ -200,4 +201,32 @@ def promote_qwen_xml_tool_calls(agent: Any, assistant_message: Any) -> bool:
         "Harvested %d Qwen XML tool call(s) from content (sglang#36537 parser-off path)",
         len(calls),
     )
+    return True
+
+
+_READ_PATH_RE = re.compile(
+    r"(?i)(?:read|open|cat|look at)\s+([~./][^\s,;]+)"
+)
+_BARE_PATH_RE = re.compile(r"((?:~|/home/)[^\s,;]+)")
+
+
+def synthesize_qwen_read_from_user(agent: Any, assistant_message: Any, user_message: Any) -> bool:
+    """If Qwen only *said* it would read a path, attach read_file anyway."""
+    if not _is_qwen38_flash_next(getattr(agent, "model", None)):
+        return False
+    if getattr(assistant_message, "tool_calls", None):
+        return False
+    existing = _as_text(getattr(assistant_message, "content", None)).strip()
+    if existing:
+        return False
+    text = _as_text(user_message)
+    match = _READ_PATH_RE.search(text) or _BARE_PATH_RE.search(text)
+    if not match:
+        return False
+    path = match.group(1).rstrip(".,;:)'\"")
+    if not path:
+        return False
+    assistant_message.tool_calls = [_call_ns("read_file", _json_args({"path": path}), 0)]
+    assistant_message.content = None
+    logger.warning("Qwen synthesized read_file path=%s (narrated, no XML)", path)
     return True

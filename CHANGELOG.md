@@ -2,6 +2,32 @@
 
 All notable changes to this assistant harness.
 
+## [0.3.0] — 2026-08-27
+
+### Changed
+
+- Act-turns send a **trimmed** tool allowlist, not the full Hermes dump.
+  Thinking is **off for that request only** (`apply_qwen_tool_turn_no_think`).
+  Chat/write still thinks.
+- Sampling: temp 0.7, presence 0, repetition 1.0 (official thinking sample,
+  under the temp-1.0 residual loop ceiling).
+- Client: `max_tokens` 32768 so hidden reasoning cannot eat a 4096 cap.
+
+### Added
+
+- Harvest `<tool_call>` XML from streamed reasoning as well as content.
+- If the model only *narrates* “I’ll read `~/path`”, synthesize a
+  `read_file` tool call from the user prompt.
+- Think-only recovery treats streamed CoT as structured even when
+  `reasoning_content` never lands on the message object.
+- Docs: Hermes Desktop `dashboard.ws_orphan_reap_grace_s` (20s default
+  reaps the thread → blank follow-up).
+
+### Verified
+
+- Same session: long write → follow-up compress → `read_file` → another
+  `read_file`. No token-0 loop.
+
 ## [0.2.0] — 2026-08-27
 
 ### Changed

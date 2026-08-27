@@ -15,17 +15,39 @@ They get the model **up**. This repo is the part those READMEs leave as
 
 ## Live result
 
+Verified on 2× DGX Spark, SGLang TP=2, Hermes Desktop, native 262k:
+
 | Check | Result |
 |---|---|
-| Thinking **on** + OpenAI `tools` | No token-0 `!!!!!` (parser `hermes` + XML harvest) |
-| Chat / copy prompt (no act verbs) | Tools omitted on the wire (~30k → ~9k prompt tokens) |
-| Copy spiral (`!!!` / emoji / “clean version follows”) | Stream abort; clean prefix kept; one continue |
-| Reasoning runaway **or** short think with no answer | No “think again” loop; one no-think **answer pass** |
-| Mid-sentence `stop` | Continue once from the last words |
+| Long write (thinking **on**, no tools) | Full piece, `finish=stop` |
+| Follow-up in the **same** session | Condensed from the prior answer, not a new thread |
+| Act turn (`read` a path) | `read_file` actually ran; answer from the file |
+| Second act in the same session | Another `read_file`, one-sentence answer |
+| Token-0 `!!!!!` | None (parser `hermes`, never `qwen3_coder`) |
 | Native context | 262,144 (YaRN 1M is **not** part of this harness) |
 
-Thinking stays **on** as the default. The answer pass is only used after
-thinking has already failed that turn.
+Thinking stays **on** for chat/write. **Tool-carrying requests disable
+thinking for that call only** (the only SGLang path that emits native
+`<tool_call>` XML). Chat default is unchanged.
+
+## What changed in 0.3
+
+Day-0 “keep thinking on *and* send the full Hermes tool dump” still
+does not work. The model **narrates** “I should call `read_file`” and
+never emits XML. A one-tool curl with `enable_thinking: false` does.
+
+So the harness now:
+
+1. **Omit tools** on chat/write (unchanged).
+2. **Trim** act-turn tools to a small allowlist (`read_file`,
+   `search_files`, `terminal`, …) — not the ~30k-token dump.
+3. **`enable_thinking: false` while those tools are on the wire.**
+4. Harvest `<tool_call>` XML from content **and** streamed reasoning.
+5. If it still only *says* it will read a path, **synthesize**
+   `read_file` from the user prompt.
+6. Hermes Desktop: raise `dashboard.ws_orphan_reap_grace_s` (default 20s
+   reaps the thread after a Mac/Tailscale blip → follow-up opens a blank
+   session). `max_tokens: 32768` so thinking does not eat the cap.
 
 ## What makes this model tricky
 
@@ -70,7 +92,7 @@ On top of whatever dual-Spark recipe you already use:
 --strip-thinking-cache
 --sampling-backend pytorch
 --disable-cuda-graph-padding
---preferred-sampling-params '{"temperature":0.6,"top_p":0.95,"top_k":20,"presence_penalty":0,"frequency_penalty":0,"repetition_penalty":1.12}'
+--preferred-sampling-params '{"temperature":0.7,"top_p":0.95,"top_k":20,"presence_penalty":0,"frequency_penalty":0,"repetition_penalty":1.0}'
 ```
 
 Leave NEXTN/MTP off until spec accept-rate is non-zero on **your** pair
@@ -83,7 +105,7 @@ OpenAI-compatible client card: [`models.yml`](models.yml).
 | File | Role |
 |---|---|
 | [`hermes/agent/qwen_xml_tool_calls.py`](hermes/agent/qwen_xml_tool_calls.py) | Native `<tool_call>` XML → structured `tool_calls` |
-| [`hermes/agent/qwen_flash_next.py`](hermes/agent/qwen_flash_next.py) | Default: omit tools. Act-turn: keep tools. Answer pass if think produced no text. Finish-continue if cut mid-sentence |
+| [`hermes/agent/qwen_flash_next.py`](hermes/agent/qwen_flash_next.py) | Omit tools on chat. Act-turn: trimmed allowlist + think-off for that request. Answer pass / finish-continue |
 | [`hermes/agent/qwen_collapse.py`](hermes/agent/qwen_collapse.py) | Copy/emoji detector + reasoning length cap |
 
 Hook splice (conversation loop, stream abort, turn resets): [`HOOKS.md`](HOOKS.md).
@@ -97,8 +119,10 @@ to `xhigh`.
 Read [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) before filing a bug. Short version:
 
 - No day-0 SGLang flag gives thinking **and** native `message.tool_calls`.
-  This harness harvests XML instead of disabling thinking.
-- Tools are **off unless** the prompt looks like an act (read/search/run/files/URLs/“real context”) or the thread already used tools. Vague “can you check” may miss and skip tools — say “read” / “search” / a path.
+  Act-turns think-off for that request and harvest XML (or synthesize
+  `read_file` from a path in the prompt).
+- Tools are **off unless** the prompt looks like an act (read/search/run/files/URLs/“real context”) or the thread already used tools. Vague “can you check” may miss — say “read” / “search” / a path.
+- Hermes Desktop 20s `ws_orphan_reap` will look like “follow-up started a new chat.” Raise the grace (see `HOOKS.md`).
 - Salvage-and-continue yields a **usable prefix**, not a guarantee the
   model will finish a 2k-word manifesto.
 - 1M context / NVFP4 KV / 64 tok/s MTP are **serving** claims from other

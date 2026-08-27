@@ -54,6 +54,24 @@ _ACT_RE = re.compile(
     r")"
 )
 
+# Full Hermes tool dump (~30k tokens) + thinking = narrate-the-call, no XML.
+# One-tool probes emit native <tool_call> with thinking on. Keep this tight.
+_QWEN_ACT_TOOL_NAMES = frozenset(
+    {
+        "read_file",
+        "write_file",
+        "search_files",
+        "patch",
+        "terminal",
+        "execute_code",
+        "web_search",
+        "web_extract",
+        "vision_analyze",
+        "skill_view",
+        "list_dir",
+    }
+)
+
 
 def is_qwen38_flash_next(model: str | None) -> bool:
     m = (model or "").strip().lower()
@@ -108,6 +126,22 @@ def qwen_needs_tools(user_message: Any, messages: list | None) -> bool:
     return bool(text and _ACT_RE.search(text))
 
 
+def _tool_name(tool: Any) -> str:
+    if isinstance(tool, dict):
+        fn = tool.get("function") if isinstance(tool.get("function"), dict) else {}
+        return str(fn.get("name") or tool.get("name") or "")
+    fn = getattr(tool, "function", None)
+    return str(getattr(fn, "name", None) or getattr(tool, "name", None) or "")
+
+
+def qwen_trim_act_tools(tools: list | None) -> list | None:
+    """Keep the small file/shell/web set; drop the 30k-token dump."""
+    if not tools:
+        return tools
+    kept = [t for t in tools if _tool_name(t) in _QWEN_ACT_TOOL_NAMES]
+    return kept or tools
+
+
 def qwen_tools_for_api(
     agent: Any,
     messages: list | None,
@@ -116,16 +150,21 @@ def qwen_tools_for_api(
 ) -> list | None:
     """Return ``[]`` to omit tools from the OpenAI request; else ``tools``.
 
-    Default is omit: the ~30k Hermes tool dump is the landmine. Send tools
-    only when the user asked to act (read/search/run/files/...) or the
-    thread already has tool calls.
+    Default is omit. Act-turns get a *trimmed* tool list — the full Hermes
+    dump is what makes thinking-on tool turns narrate instead of call.
     """
     if not is_qwen38_flash_next(getattr(agent, "model", None)):
         return tools
+    if qwen_needs_tools(user_message, messages):
+        trimmed = qwen_trim_act_tools(tools)
+        logger.info(
+            "Qwen act-turn: sending %d/%d tools",
+            len(trimmed or []),
+            len(tools or []),
+        )
+        return trimmed
     if getattr(agent, "_qwen_omit_tools", False):
         return []
-    if qwen_needs_tools(user_message, messages):
-        return tools
     agent._qwen_omit_tools = True
     logger.info(
         "Qwen chat-turn: omitting tools from this request "
@@ -201,6 +240,34 @@ def schedule_qwen_collapse_continue(
     return True
 
 
+def _set_enable_thinking(api_kwargs: dict, enabled: bool) -> None:
+    if not isinstance(api_kwargs, dict):
+        return
+    extra = api_kwargs.get("extra_body")
+    if not isinstance(extra, dict):
+        extra = {}
+        api_kwargs["extra_body"] = extra
+    kwargs = dict(extra.get("chat_template_kwargs") or {})
+    kwargs["enable_thinking"] = enabled
+    extra["chat_template_kwargs"] = kwargs
+
+
+def apply_qwen_tool_turn_no_think(agent: Any, api_kwargs: dict, tools_for_api: Any) -> None:
+    """Act-turns: thinking ON + tools = narrate the call, never emit XML.
+
+    Chat/write still thinks. Only disable thinking while tools are on the wire.
+    """
+    if not is_qwen38_flash_next(getattr(agent, "model", None)):
+        return
+    if not tools_for_api:
+        return
+    _set_enable_thinking(api_kwargs, False)
+    logger.warning(
+        "Qwen act-turn: enable_thinking=false (%d tools on the wire)",
+        len(tools_for_api) if hasattr(tools_for_api, "__len__") else -1,
+    )
+
+
 def apply_qwen_answer_pass(agent: Any, api_kwargs: dict) -> None:
     """One-shot: disable thinking on the next SGLang request only.
 
@@ -210,15 +277,7 @@ def apply_qwen_answer_pass(agent: Any, api_kwargs: dict) -> None:
     if not getattr(agent, "_qwen_answer_pass", False):
         return
     agent._qwen_answer_pass = False
-    if not isinstance(api_kwargs, dict):
-        return
-    extra = api_kwargs.get("extra_body")
-    if not isinstance(extra, dict):
-        extra = {}
-        api_kwargs["extra_body"] = extra
-    kwargs = dict(extra.get("chat_template_kwargs") or {})
-    kwargs["enable_thinking"] = False
-    extra["chat_template_kwargs"] = kwargs
+    _set_enable_thinking(api_kwargs, False)
     logger.warning("Qwen answer-pass: enable_thinking=false for this request only")
 
 

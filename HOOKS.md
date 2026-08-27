@@ -13,16 +13,22 @@ Thinking stays **on**. Tools stay available for agent turns.
 
 ```python
             try:
-                from agent.qwen_xml_tool_calls import promote_qwen_xml_tool_calls
+                from agent.qwen_xml_tool_calls import (
+                    promote_qwen_xml_tool_calls,
+                    synthesize_qwen_read_from_user,
+                )
                 promote_qwen_xml_tool_calls(agent, assistant_message)
+                synthesize_qwen_read_from_user(
+                    agent, assistant_message, user_message
+                )
             except Exception:
                 logger.exception("Qwen XML tool-call harvest failed")
 ```
 
 ### Omit tools unless the turn needs them (where `tools_for_api = agent.tools`)
 
-Default is **no tools**. Send tools only when the user asked to act
-(read/search/run/files/URLs/…) or the thread already has tool calls.
+Default is **no tools**. Act-turns get a **trimmed allowlist**
+(`read_file`, `search_files`, `terminal`, …), not the full dump.
 
 ```python
         tools_for_api = agent.tools
@@ -35,11 +41,15 @@ Default is **no tools**. Send tools only when the user asked to act
             logger.exception("Qwen tools-omit policy failed")
 ```
 
-### One-shot no-think answer pass (immediately after `_build_api_kwargs`)
+### Think-off on act-turns + one-shot answer pass (after `_build_api_kwargs`)
 
 ```python
                 try:
-                    from agent.qwen_flash_next import apply_qwen_answer_pass
+                    from agent.qwen_flash_next import (
+                        apply_qwen_answer_pass,
+                        apply_qwen_tool_turn_no_think,
+                    )
+                    apply_qwen_tool_turn_no_think(agent, api_kwargs, tools_for_api)
                     apply_qwen_answer_pass(agent, api_kwargs)
                 except Exception:
                     logger.exception("Qwen answer-pass kwargs failed")
@@ -69,8 +79,10 @@ After the API retry loop:
 ### Thinking-only prefill
 
 If Qwen produced reasoning and **no** content: always
-`schedule_qwen_answer_pass` (do **not** ask it to think again). Short
-follow-ups fail this way even when CoT is under the length cap.
+`schedule_qwen_answer_pass` (do **not** ask it to think again). Treat
+`agent._current_streamed_reasoning` as structured even when
+`reasoning_content` never lands on the message. Short follow-ups fail
+this way even when CoT is under the length cap.
 
 ### Finished soup (`finish_reason=stop` but content is collapsed)
 
@@ -118,12 +130,12 @@ Qwen3.8-Flash-Next only. `top_k` / `repetition_penalty` belong in
 `extra_body`, not `Completions.create()` kwargs (that 400s).
 
 ```python
-            top_level["temperature"] = 0.6
+            top_level["temperature"] = 0.7
             top_level["top_p"] = 0.95
             top_level["presence_penalty"] = 0
             top_level["frequency_penalty"] = 0
             extra_body["top_k"] = 20
-            extra_body["repetition_penalty"] = 1.12
+            extra_body["repetition_penalty"] = 1.0
 ```
 
 Do **not** put `top_k` in YAML `extra_body` if your Hermes flatten path
@@ -142,3 +154,12 @@ model:
 ```
 
 Keep sampling in the provider profile, not duplicated as create() kwargs.
+
+```yaml
+model:
+  max_tokens: 32768   # thinking is counted; 4096 blanks follow-ups
+```
+
+Desktop WS: default 20s orphan reap ends the thread (follow-up looks like a
+new empty chat). Set `dashboard.ws_orphan_reap_grace_s: 3600` (or `0` to
+park forever). Requires a Hermes restart.

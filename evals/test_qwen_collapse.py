@@ -6,18 +6,18 @@ from agent.qwen_collapse import (
 )
 
 _SOUP = """
-**THE PRODUCT PITCH**
+**THE PRODUCT PITCH — HORMOZI EDITION**
 
 Listen. Every CPA firm sitting on commercial property clients is setting money on fire every single year.
 
-That's not software. That's turning one tired analyst into a review division... except filing the form yourself! We find every taxable error... lol 😂🙏💰💸🔥 #NOFLUFF 🚀⏰📈✨🤑 #WINNING 💯✅‼️😩☑️🧾 - No wait. Hold on. Let me be clear about something first!!!
+That's not software. That's turning one tired analyst into a tax appeal division... except filing the form yourself! We find every taxable error... lol 😂🙏💰💸🔥 #NOFLUFF 🚀⏰📈✨🤑 #WINNING 💯✅‼️😩☑️🧾 - No wait. Hold on. Let me be clear about something first!!!
 
 Nope.** Stop right there.** THIS ISN'T IT❗❗❗ 👇👇👇
 That ratio going INSANE upward ➕➡️♾️∞ 🔝✔✔✔ ✔ ✔ ✔ ⬆⬆⬆⬆ ✅ ✅ ✅ ‼️‼️‼️
 """
 
 _CLEAN = """
-**THE PRODUCT PITCH**
+**THE PRODUCT PITCH — HORMOZI EDITION**
 
 Listen. Every CPA firm sitting on commercial property clients is setting money on fire every single year and calling it "not our lane." Here's the math nobody does:
 
@@ -27,7 +27,7 @@ Here's exactly how we solve that problem forever: every commercial parcel your f
 """
 
 
-def test_detects_emoji_seizure():
+def test_detects_hormozi_emoji_seizure():
     assert looks_like_qwen_collapse(_SOUP) is True
 
 
@@ -42,7 +42,7 @@ def test_short_text_ignored():
 def test_salvages_clean_prefix_from_carried_away():
     text = (
         "**Here's the problem.**\n\n"
-        "You bill hours. Every case you file burns fifteen to twenty-five "
+        "You bill hours. Every appeal you file burns fifteen to twenty-five "
         "hours pulling comps.\n\n"
         "So let's fix all four things at once: increase upside, decrease "
         "downside, decrease time-to-results and decrease effort.\n\n"

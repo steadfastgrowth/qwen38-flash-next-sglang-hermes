@@ -21,15 +21,15 @@ thinking off** on tool-carrying sessions.
 
 - Server: `--tool-call-parser hermes` (never `qwen3_coder` / `auto`).
 - Client: harvest native `<tool_call><function=…>` (or JSON inside
-  `<tool_call>`) into structured `tool_calls` (`hermes/agent/qwen_xml_tool_calls.py`).
-- Keep `chat_template_kwargs.enable_thinking: true`.
+  `<tool_call>`) into structured `tool_calls`.
+- Chat/write: thinking **on**, tools **off**.
+- Act-turns: trimmed tool allowlist + `enable_thinking: false` for that
+  request. If the model only narrates “I’ll read `~/path`”, synthesize
+  `read_file` from the prompt.
 
 There is still no day-0 SGLang flag that yields thinking **and** native
-structured `tool_calls` together.
-
-**Do not** re-enable thinking in the same request that sends tools through
-`qwen3_coder`. Cap agent temperature ≤ 0.6–0.7; residual loops have been
-seen at the checkpoint default 1.0.
+structured `tool_calls` together. Cap agent temperature ≤ 0.7; residual
+loops have been seen at the checkpoint default 1.0.
 
 ## 2. Reasoning runaway (thinking eats `max_tokens`)
 
@@ -72,7 +72,19 @@ weights with **no tools** write a clean long pitch.
   has tool calls.
 - Abort the stream on collapse; keep the clean prefix; continue **once**.
 - Mid-sentence `stop` (reply ends on a letter): continue once from the cut.
-- Sampling: temperature 0.6, presence 0, repetition 1.12.
+- Sampling: temperature 0.7, presence 0, repetition 1.0.
+
+## 6. Desktop follow-up opens a blank session
+
+**Symptom.** First answer looks fine. The next message is a new empty
+chat; the old reply is “gone” (it is still in SQLite, ended
+`ws_orphan_reap`).
+
+**Cause.** Hermes Desktop websocket drop (laptop sleep, Tailscale blip,
+stream end). Default `dashboard.ws_orphan_reap_grace_s` is **20 seconds**.
+
+**Harness control.** Set `dashboard.ws_orphan_reap_grace_s: 3600` and
+restart Hermes. `0` disables the reaper.
 
 ## 4. `Completions.create() unexpected keyword top_k`
 

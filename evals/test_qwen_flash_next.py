@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 from agent.qwen_flash_next import (
     apply_qwen_answer_pass,
+    apply_qwen_tool_turn_no_think,
     is_qwen_write_turn,
     looks_like_truncated_answer,
     qwen_tools_for_api,
@@ -11,11 +12,11 @@ from agent.qwen_flash_next import (
 )
 
 
-def test_sales_pitch_is_write_turn():
+def test_hormozi_pitch_is_write_turn():
     assert is_qwen_write_turn(
-        "pitch the product as if a famous copywriter was doing it"
+        "pitch the product as if alex hormozi was doing it"
     )
-    assert is_qwen_write_turn("write a punchy sales pitch for the product")
+    assert is_qwen_write_turn("write a Hormozi-style pitch for a SaaS product")
     assert is_qwen_write_turn("give me the copy")
     assert is_qwen_write_turn("draft a sales letter")
 
@@ -24,8 +25,8 @@ def test_real_context_keeps_tools():
     assert not is_qwen_write_turn(
         "give me something twice as long with real context on the business"
     )
-    assert not is_qwen_write_turn("read the vault note and pitch it")
-    assert not is_qwen_write_turn("look at ~/work/notes and summarize")
+    assert not is_qwen_write_turn("read the Command Center note and pitch it")
+    assert not is_qwen_write_turn("look at ~/work/john_nasb and summarize")
 
 
 def test_non_write_keeps_tools():
@@ -40,7 +41,7 @@ def test_qwen_tools_for_api_omits_on_chat_and_write():
     tools = [{"type": "function", "function": {"name": "read_file"}}]
     agent = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
     out = qwen_tools_for_api(
-        agent, [], "pitch the product as if a famous copywriter was doing it", tools
+        agent, [], "pitch the product as if alex hormozi was doing it", tools
     )
     assert out == []
     agent2 = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
@@ -51,16 +52,18 @@ def test_qwen_tools_for_api_omits_on_chat_and_write():
 
 def test_qwen_tools_for_api_keeps_on_act_and_history():
     agent = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
-    tools = [{"type": "function"}]
-    assert qwen_tools_for_api(agent, [], "fix the bug in start.sh", tools) is tools
+    tools = [
+        {"type": "function", "function": {"name": "read_file"}},
+        {"type": "function", "function": {"name": "some_huge_plugin_tool"}},
+    ]
+    out = qwen_tools_for_api(agent, [], "fix the bug in start.sh", tools)
+    assert [t["function"]["name"] for t in out] == ["read_file"]
     hist = [{"role": "assistant", "tool_calls": [{"id": "1"}]}]
-    agent2 = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=False)
-    assert (
-        qwen_tools_for_api(
-            agent2, hist, "where can you add unique value?", tools
-        )
-        is tools
+    agent2 = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4", _qwen_omit_tools=True)
+    out2 = qwen_tools_for_api(
+        agent2, hist, "Read ~/.hermes/config.yaml", tools
     )
+    assert [t["function"]["name"] for t in out2] == ["read_file"]
 
 
 def test_truncated_answer_detector():
@@ -80,7 +83,7 @@ def test_non_qwen_unaffected():
     tools = [{"type": "function"}]
     assert (
         qwen_tools_for_api(
-            agent, [], "pitch the product as if a famous copywriter was doing it", tools
+            agent, [], "pitch the product as if alex hormozi was doing it", tools
         )
         is tools
     )
@@ -93,6 +96,17 @@ def test_answer_pass_disables_thinking_once():
     assert kwargs["extra_body"]["chat_template_kwargs"]["enable_thinking"] is False
     assert agent._qwen_answer_pass is False
     apply_qwen_answer_pass(agent, kwargs)  # second call is a no-op
+
+
+def test_act_turn_disables_thinking_when_tools_on_wire():
+    agent = SimpleNamespace(model="Qwen3.8-Flash-Next-NVFP4")
+    kwargs = {"extra_body": {"chat_template_kwargs": {"enable_thinking": True}}}
+    apply_qwen_tool_turn_no_think(agent, kwargs, [])
+    assert kwargs["extra_body"]["chat_template_kwargs"]["enable_thinking"] is True
+    apply_qwen_tool_turn_no_think(
+        agent, kwargs, [{"type": "function", "function": {"name": "read_file"}}]
+    )
+    assert kwargs["extra_body"]["chat_template_kwargs"]["enable_thinking"] is False
 
 
 def test_schedule_answer_pass_once():
