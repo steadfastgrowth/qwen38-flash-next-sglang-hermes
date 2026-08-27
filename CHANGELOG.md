@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this assistant harness.
+
+## [0.1.0] — 2026-08-27
+
+### Added
+
+- Hermes drop-in `qwen_xml_tool_calls.py` — harvest native
+  `<tool_call><function=…>` / JSON-in-`<tool_call>` while SGLang uses
+  `--tool-call-parser hermes` (avoids sglang#36537 token-0 `!!!!!`).
+- `qwen_flash_next.py` — omit OpenAI `tools` on write-only turns; keep
+  them on agent turns. One-shot **answer pass** (`enable_thinking: false`
+  for that request only) after a reasoning runaway.
+- `qwen_collapse.py` — detect copy/emoji spirals and ~4k-char thinking
+  runaways; salvage a clean prefix and continue once.
+- Stream abort on visible collapse **and** on reasoning soup (Hermes
+  `_interrupt_requested` so SGLang stops generating).
+- Sampling profile for thinking-on agents: temp 0.6, presence 0,
+  repetition 1.12 (`top_k` / `repetition_penalty` in `extra_body`).
+- `.env.example`, `HOOKS.md`, `models.yml`, `install.sh`, unit evals,
+  GitHub Actions.
+
+### Notes
+
+- Thinking stays on as the product default. Public dual-Spark recipes
+  still document “disable thinking on tool turns” as the loop workaround.
+- This repo does not ship a 2-node launcher, weights, or YaRN/NVFP4-KV
+  experiments. Compose with those serving recipes.

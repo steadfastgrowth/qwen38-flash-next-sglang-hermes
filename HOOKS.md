@@ -1,8 +1,9 @@
 # Hermes hook points
 
-Copy `agent/*.py` into `~/.hermes/hermes-agent/agent/` and `tests/*.py` into
-`~/.hermes/hermes-agent/tests/agent/`. Then splice the following into the
-matching Hermes files. Line numbers drift; search for the nearby comments.
+`./install.sh` copies `hermes/agent/*.py` into `$HERMES_AGENT_ROOT/agent`
+(default `~/.hermes/hermes-agent`). Optional: `./install.sh --with-tests`.
+Then splice the following into the matching Hermes files. Line numbers drift;
+search for the nearby comments.
 
 Thinking stays **on**. Tools stay available for agent turns.
 

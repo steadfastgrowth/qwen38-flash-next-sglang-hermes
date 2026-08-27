@@ -1,64 +1,67 @@
-# Qwen3.8-Flash-Next on SGLang + Hermes (day-0 assistant harness)
+# Qwen3.8-Flash-Next — thinking-on assistant harness (SGLang + Hermes)
 
-Drop-in Hermes modules and SGLang flags so **Qwen3.8-Flash-Next** can run as
-a local assistant **with thinking on**.
+Day-0 **client/server request-shape** for
+[RadixArk/Qwen3.8-Flash-Next-NVFP4](https://huggingface.co/RadixArk/Qwen3.8-Flash-Next-NVFP4)
+on **SGLang**, so a Hermes-style agent can **keep thinking on**.
 
-This is not a new quant, not a model fork, and not a full Hermes distribution.
-It is the request-shape + parser work that the public dual-Spark recipes skip.
+This is not a new quant, not a model fork, and not a 2-node Spark launcher.
+Serving recipes already exist
+([MiaAI-Lab dual-Spark](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Dual-DGX-Sparks)).
+They get the model **up**. This repo is the part those READMEs leave as
+“turn thinking off when you send tools.”
 
-## The problem
+> Snapshot of a harness that ran on 2× DGX Spark (GB10 / SM121), SGLang TP=2,
+> native 262k, thinking **on**. Numbers below are on-box, not estimates.
 
-Qwen3.8-Flash-Next (`qwen4_exp`, e.g. `RadixArk/Qwen3.8-Flash-Next-NVFP4`) is
-meant to think, call tools, and write. On day-0 **SGLang** the public Spark
-recipes do one of:
+## Live result
 
-- turn **thinking off** when OpenAI `tools` are present, or
-- keep `--tool-call-parser qwen3_coder` and hit
-  [sglang#36537](https://github.com/sgl-project/sglang/issues/36537)
-  (token id 0 → endless `!!!!!`).
-
-Even with thinking on and the coder parser off, a Hermes-style client that
-sends a huge tool schema every turn will:
-
-1. Plan in `<think>` and `stop` without emitting a tool call or an answer.
-2. Spend the entire `max_tokens` budget in reasoning (thousands of tokens,
-   zero visible content). Hermes then “prefills” and asks it to **think
-   again**.
-3. Start a real long-form answer, then spiral into `!!!` / emoji /
-   “wait sorry / clean version follows”.
-
-The same weights, thinking on, **no tools on the wire**, write a clean
-long pitch. The 30k-token tool dump is the landmine, not the NVFP4 checkpoint.
-
-There is still **no day-0 SGLang flag** that gives thinking **and** native
-structured `tool_calls` together. This repo keeps thinking on and harvests
-the model’s native XML instead.
-
-## What you get
-
-| Piece | What it does |
+| Check | Result |
 |---|---|
-| `TOOL_CALL_PARSER=hermes` (not `qwen3_coder` / not `auto`) | Avoids sglang#36537 |
-| `hermes/agent/qwen_xml_tool_calls.py` | Lifts `<tool_call><function=…>` (or JSON in `<tool_call>`) into Hermes `tool_calls` |
-| `hermes/agent/qwen_flash_next.py` | **Write turns omit tools.** Agent turns still get tools. After a reasoning runaway, one **answer pass** with `enable_thinking: false` for that request only |
-| `hermes/agent/qwen_collapse.py` | Detects copy/emoji spirals and ~4k-char thinking runaways; salvage a clean prefix and continue once |
-| Sampling | temp **0.6**, presence **0**, repetition **1.12**. Instruct-style presence 1.5 clips mid-sentence; zero repetition lets `!!!` run |
+| Thinking **on** + OpenAI `tools` | No token-0 `!!!!!` (parser `hermes` + XML harvest) |
+| Write-only prompt (no tools on the wire) | Prompt tokens drop ~30k → ~9k vs a full Hermes tool dump |
+| Copy spiral (`!!!` / emoji / “clean version follows”) | Stream abort; clean prefix kept; one continue |
+| Reasoning runaway (3k+ think tokens, 0 answer) | Abort CoT; one no-think **answer pass** |
+| Native context | 262,144 (YaRN 1M is **not** part of this harness) |
 
-Thinking stays **on** as the product default. The one-shot answer pass is only
-used after thinking has already failed.
+Thinking stays **on** as the default. The answer pass is only used after
+thinking has already failed that turn.
 
-## Not in scope
+## What makes this model tricky
 
-- Enabling 1M YaRN or NVFP4 KV (those are serving/memory experiments).
-- Making `qwen3_coder` + thinking work (upstream).
-- A different quant. NVFP4 is the intended Spark checkpoint.
-- Dual-serving another model on the same GB10 pair.
+Qwen3.8-Flash-Next is a new `qwen4_exp` MoE. On SGLang:
 
-## SGLang
+1. **`--tool-call-parser qwen3_coder` + thinking + OpenAI `tools`** is
+   [sglang#36537](https://github.com/sgl-project/sglang/issues/36537) —
+   token id 0, decoded as `!`, until `max_tokens`. `auto` still picks
+   `qwen3_coder` from the chat template.
+2. **`max_tokens` includes hidden reasoning.** A Hermes tool schema (~30k
+   tokens) plus always-think will spend the whole budget in `<think>` and
+   emit nothing. The client then prefills and asks it to think again.
+3. **Punchy long-form** (sales copy, not code) walks off into `!!!` / emoji
+   soup if repetition is 1.0, or dies mid-sentence if presence_penalty is
+   in the instruct-style 0.5–1.5 band.
 
-See [`sglang/server.env.example`](sglang/server.env.example).
+The NVFP4 checkpoint is the intended Spark quant. A different quant does
+not remove #36537.
 
-Minimum:
+## Quick start
+
+```bash
+git clone https://github.com/steadfastgrowth/qwen38-flash-next-sglang-hermes
+cd qwen38-flash-next-sglang-hermes
+cp .env.example .env          # merge the SGLang flags into your launcher
+./install.sh                  # copies hermes/agent/*.py into ~/.hermes/hermes-agent/agent
+# then splice HOOKS.md and restart hermes-serve
+PYTHONPATH=hermes python3 -m pytest evals -q
+# CI: copy evals/ci.github-actions.yml → .github/workflows/ci.yml
+```
+
+New chat after install. Do not continue a thread that already contains
+`!!!!!` or emoji soup.
+
+## SGLang flags
+
+On top of whatever dual-Spark recipe you already use:
 
 ```text
 --tool-call-parser hermes
@@ -69,32 +72,64 @@ Minimum:
 --preferred-sampling-params '{"temperature":0.6,"top_p":0.95,"top_k":20,"presence_penalty":0,"frequency_penalty":0,"repetition_penalty":1.12}'
 ```
 
-Do **not** use `auto` for the tool parser: the chat template still selects
-`qwen3_coder`.
+Leave NEXTN/MTP off until spec accept-rate is non-zero on **your** pair
+(`SPEC_STEPS=0` in `.env.example`).
 
-## Hermes
+OpenAI-compatible client card: [`models.yml`](models.yml).
 
-1. Copy `hermes/agent/*.py` → `~/.hermes/hermes-agent/agent/`
-2. Copy `hermes/tests/*.py` → `~/.hermes/hermes-agent/tests/agent/`
-3. Splice the hooks in [`hermes/HOOKS.md`](hermes/HOOKS.md)
-4. Restart `hermes-serve`
-5. New chat. Do not continue a thread that already contains `!!!!!` or emoji soup.
+## Hermes modules
 
-```bash
-cd ~/.hermes/hermes-agent
-python3 -m pytest tests/agent/test_qwen_xml_tool_calls.py \
-                  tests/agent/test_qwen_collapse.py \
-                  tests/agent/test_qwen_flash_next.py -q
+| File | Role |
+|---|---|
+| [`hermes/agent/qwen_xml_tool_calls.py`](hermes/agent/qwen_xml_tool_calls.py) | Native `<tool_call>` XML → structured `tool_calls` |
+| [`hermes/agent/qwen_flash_next.py`](hermes/agent/qwen_flash_next.py) | Write-turn: omit tools. Agent-turn: keep tools. Answer pass after CoT runaway |
+| [`hermes/agent/qwen_collapse.py`](hermes/agent/qwen_collapse.py) | Copy/emoji detector + reasoning length cap |
+
+Hook splice (conversation loop, stream abort, turn resets): [`HOOKS.md`](HOOKS.md).
+
+`top_k` / `repetition_penalty` must go in `extra_body`, not
+`Completions.create()` kwargs. Desktop `reasoning_effort: high` must clamp
+to `xhigh`.
+
+## Known quirks
+
+Read [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) before filing a bug. Short version:
+
+- No day-0 SGLang flag gives thinking **and** native `message.tool_calls`.
+  This harness harvests XML instead of disabling thinking.
+- Write-turn detection is conservative: “pitch/write/draft” without
+  read/search/run/files/URLs omits tools. “Do it with real context / read X”
+  still sends tools.
+- Salvage-and-continue yields a **usable prefix**, not a guarantee the
+  model will finish a 2k-word manifesto.
+- 1M context / NVFP4 KV / 64 tok/s MTP are **serving** claims from other
+  recipes, not results of this harness.
+
+## Repository layout
+
+```
+README.md           # this file
+CHANGELOG.md
+LICENSE
+.env.example        # SGLang + client knobs (no hosts, no tokens)
+HOOKS.md            # splice points in Hermes
+KNOWN-ISSUES.md     # !!!!! / CoT runaway / copy collapse / 400s
+models.yml          # example OpenAI-compat client card
+install.sh          # copy drop-in modules into hermes-agent
+hermes/agent/       # drop-in .py (same paths as Hermes)
+evals/              # unit checks (not a live GPU bench)
+evals/ci.github-actions.yml  # copy to .github/workflows/ci.yml
 ```
 
-(If you have no pytest: `python3 -c "import tests.agent.test_qwen_collapse"` after putting
-`hermes-agent` on `PYTHONPATH`.)
+## Credits
 
-## Upstream
-
-- [sgl-project/sglang#36537](https://github.com/sgl-project/sglang/issues/36537) — thinking + `qwen3_coder` + OpenAI tools → token 0
-- Public dual-Spark recipes document the same loop and work around it by **disabling thinking** on tool turns. This repo does not.
+- [SGLang](https://github.com/sgl-project/sglang) and
+  [sglang#36537](https://github.com/sgl-project/sglang/issues/36537)
+- Dual-Spark serving:
+  [MiaAI-Lab/Qwen3.8-Flash-Next-Dual-DGX-Sparks](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Dual-DGX-Sparks)
+  (bring-up, QSA patch, memory math — not this harness)
+- [RadixArk](https://huggingface.co/RadixArk) NVFP4 checkpoint
 
 ## License
 
-MIT. No warranty. Day-0 stack; expect to rebase hooks when Hermes moves.
+MIT. No warranty. Day-0 stack; rebase hooks when Hermes moves.

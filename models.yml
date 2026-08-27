@@ -1,0 +1,36 @@
+# Example OpenAI-compatible client card for Qwen3.8-Flash-Next served by
+# SGLang with this harness. Point baseUrl at YOUR endpoint. No auth secrets.
+
+qwen38-flash-next:
+  baseUrl: http://127.0.0.1:8888/v1
+  apiKey: dummy
+  api: openai-completions
+  authHeader: false
+  auth: none
+  models:
+    - id: Qwen3.8-Flash-Next-NVFP4
+      name: Qwen3.8-Flash-Next NVFP4 · SGLang · thinking on
+      reasoning: true
+      input: [text, image]
+      contextWindow: 262144
+      maxTokens: 4096
+      compat:
+        supportsDeveloperRole: false
+        supportsReasoningEffort: true
+        maxTokensField: max_tokens
+        thinkingFormat: chat-template
+        chatTemplateKwargs:
+          enable_thinking:
+            $var: thinking.enabled
+          preserve_thinking: false
+      # Sampling belongs in extra_body for top_k / repetition_penalty.
+      extra_body:
+        chat_template_kwargs:
+          enable_thinking: true
+          preserve_thinking: false
+        top_k: 20
+        repetition_penalty: 1.12
+      temperature: 0.6
+      top_p: 0.95
+      presence_penalty: 0
+      frequency_penalty: 0
